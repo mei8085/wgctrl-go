@@ -1,12 +1,11 @@
 package wguser
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
-	"strings"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -27,26 +26,23 @@ func (c *Client) configureDevice(device string, cfg wgtypes.Config) error {
 	writeConfig(&buf, cfg)
 	buf.WriteString("\n")
 
-	// Apply configuration for the device and then check the error number.
+	// Apply configuration for the device and then check the reply.
 	if _, err := io.Copy(conn, &buf); err != nil {
 		return err
 	}
 
-	res := make([]byte, 32)
-	n, err := conn.Read(res)
+	// The reply arrives as a byte stream and may be split across multiple
+	// reads, so reassemble the whole reply before interpreting it. A reply
+	// that ends before the terminating empty line fails explicitly instead of
+	// being treated as a successful, but partial, result.
+	reply, err := readReply(bufio.NewReader(conn))
 	if err != nil {
 		return err
 	}
 
-	// errno=0 indicates success, anything else returns an error number that
-	// matches definitions from errno.h.
-	str := strings.TrimSpace(string(res[:n]))
-	if str != "errno=0" {
-		// TODO(mdlayher): return actual errno on Linux?
-		return os.NewSyscallError("read", fmt.Errorf("wguser: %s", str))
-	}
-
-	return nil
+	// errno=0 indicates success; any other value returns a *DeviceError that
+	// preserves the exact errno reported by the device for this operation.
+	return parseErrno(reply)
 }
 
 // writeConfig writes textual configuration to w as specified by cfg.

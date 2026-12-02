@@ -2,12 +2,10 @@ package wguser
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"strconv"
 	"time"
 
@@ -31,8 +29,23 @@ func (c *Client) getDevice(device string) (*wgtypes.Device, error) {
 		return nil, err
 	}
 
-	// Parse the device from the incoming data stream.
-	d, err := parseDevice(conn)
+	// Reassemble the complete reply from the byte stream. A reply that is
+	// truncated because the connection ended before the terminating empty line
+	// fails here rather than producing a partial Device.
+	reply, err := readReply(bufio.NewReader(conn))
+	if err != nil {
+		return nil, err
+	}
+
+	// A complete reply must carry an errno marker; without one the device did
+	// not acknowledge the request and the data cannot be trusted. A non-zero
+	// errno is returned as a *DeviceError before any device fields are parsed.
+	if err := parseErrno(reply); err != nil {
+		return nil, err
+	}
+
+	// Parse the device from the complete, acknowledged reply.
+	d, err := parseDevice(reply)
 	if err != nil {
 		return nil, err
 	}
@@ -44,28 +57,22 @@ func (c *Client) getDevice(device string) (*wgtypes.Device, error) {
 	return d, nil
 }
 
-// parseDevice parses a Device and its Peers from an io.Reader.
-func parseDevice(r io.Reader) (*wgtypes.Device, error) {
+// parseDevice parses a Device and its Peers from the lines of a complete
+// userspace WireGuard protocol reply.
+func parseDevice(reply [][]byte) (*wgtypes.Device, error) {
 	var dp deviceParser
-	s := bufio.NewScanner(r)
-	for s.Scan() {
-		b := s.Bytes()
-		if len(b) == 0 {
-			// Empty line, done parsing.
-			break
-		}
-
-		// All data is in key=value format.
-		kvs := bytes.Split(b, []byte("="))
-		if len(kvs) != 2 {
+	for _, b := range reply {
+		// All data is in key=value format. Split on the first '=' so that
+		// values which themselves contain '=' remain valid.
+		key, value, ok := parseKV(b)
+		if !ok {
 			return nil, fmt.Errorf("wguser: invalid key=value pair: %q", string(b))
 		}
 
-		dp.Parse(string(kvs[0]), string(kvs[1]))
-	}
-
-	if err := s.Err(); err != nil {
-		return nil, err
+		dp.Parse(key, value)
+		if dp.err != nil {
+			return nil, dp.err
+		}
 	}
 
 	return dp.Device()
@@ -98,11 +105,10 @@ func (dp *deviceParser) Device() (*wgtypes.Device, error) {
 func (dp *deviceParser) Parse(key, value string) {
 	switch key {
 	case "errno":
-		// 0 indicates success, anything else returns an error number that matches
-		// definitions from errno.h.
+		// 0 indicates success, anything else returns a *DeviceError carrying
+		// the error number reported by the device (matching errno.h values).
 		if errno := dp.parseInt(value); errno != 0 {
-			// TODO(mdlayher): return actual errno on Linux?
-			dp.err = os.NewSyscallError("read", fmt.Errorf("wguser: errno=%d", errno))
+			dp.err = &wgtypes.DeviceError{Errno: errno}
 			return
 		}
 	case "public_key":
