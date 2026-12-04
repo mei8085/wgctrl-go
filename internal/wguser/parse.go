@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"strconv"
+	"syscall"
 	"time"
 
+	"golang.zx2c4.com/wireguard/wgctrl/internal/wgerr"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
@@ -20,25 +21,27 @@ import (
 // getDevice gathers device information from a device specified by its path
 // and returns a Device.
 func (c *Client) getDevice(device string) (*wgtypes.Device, error) {
+	name := deviceName(device)
+
 	conn, err := c.dial(device)
 	if err != nil {
-		return nil, err
+		return nil, wgerr.Wrap(err, wgerr.OpGetDevice, name)
 	}
 	defer conn.Close()
 
 	// Get information about this device.
 	if _, err := io.WriteString(conn, "get=1\n\n"); err != nil {
-		return nil, err
+		return nil, wgerr.Wrap(err, wgerr.OpGetDevice, name)
 	}
 
 	// Parse the device from the incoming data stream.
 	d, err := parseDevice(conn)
 	if err != nil {
-		return nil, err
+		return nil, wgerr.Wrap(err, wgerr.OpGetDevice, name)
 	}
 
 	// TODO(mdlayher): populate interface index too?
-	d.Name = deviceName(device)
+	d.Name = name
 	d.Type = wgtypes.Userspace
 
 	return d, nil
@@ -99,10 +102,11 @@ func (dp *deviceParser) Parse(key, value string) {
 	switch key {
 	case "errno":
 		// 0 indicates success, anything else returns an error number that matches
-		// definitions from errno.h.
+		// definitions from errno.h. Preserve the numeric identity as a raw
+		// syscall.Errno cause; getDevice classifies it into the public error
+		// identity rather than wrapping it into opaque text.
 		if errno := dp.parseInt(value); errno != 0 {
-			// TODO(mdlayher): return actual errno on Linux?
-			dp.err = os.NewSyscallError("read", fmt.Errorf("wguser: errno=%d", errno))
+			dp.err = syscall.Errno(errno)
 			return
 		}
 	case "public_key":

@@ -5,17 +5,19 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
+	"strconv"
 	"strings"
 
+	"golang.zx2c4.com/wireguard/wgctrl/internal/wgerr"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
-// configureDevice configures a device specified by its path.
-func (c *Client) configureDevice(device string, cfg wgtypes.Config) error {
-	conn, err := c.dial(device)
+// configureDevice configures a device specified by its control socket path.
+// displayName is the interface name used for the public error identity.
+func (c *Client) configureDevice(displayName, sockPath string, cfg wgtypes.Config) error {
+	conn, err := c.dial(sockPath)
 	if err != nil {
-		return err
+		return wgerr.Wrap(err, wgerr.OpConfigureDevice, displayName)
 	}
 	defer conn.Close()
 
@@ -29,24 +31,50 @@ func (c *Client) configureDevice(device string, cfg wgtypes.Config) error {
 
 	// Apply configuration for the device and then check the error number.
 	if _, err := io.Copy(conn, &buf); err != nil {
-		return err
+		return wgerr.Wrap(err, wgerr.OpConfigureDevice, displayName)
 	}
 
 	res := make([]byte, 32)
 	n, err := conn.Read(res)
 	if err != nil {
-		return err
+		return wgerr.Wrap(err, wgerr.OpConfigureDevice, displayName)
 	}
 
 	// errno=0 indicates success, anything else returns an error number that
-	// matches definitions from errno.h.
-	str := strings.TrimSpace(string(res[:n]))
-	if str != "errno=0" {
-		// TODO(mdlayher): return actual errno on Linux?
-		return os.NewSyscallError("read", fmt.Errorf("wguser: %s", str))
+	// matches definitions from errno.h. The numeric value is the protocol
+	// identity: classify it and retain it as a queryable cause instead of
+	// collapsing the reply into a string-wrapped error.
+	line := strings.TrimSpace(string(res[:n]))
+	errno, ok := parseUAPIErrno(line)
+	if !ok {
+		return wgerr.Wrap(
+			fmt.Errorf("wguser: malformed configuration reply %q", line),
+			wgerr.OpConfigureDevice,
+			displayName,
+		)
+	}
+	if errno != 0 {
+		return wgerr.NewFromErrno(errno, wgerr.OpConfigureDevice, displayName)
 	}
 
 	return nil
+}
+
+// parseUAPIErrno extracts the numeric errno from a UAPI reply line of the
+// form "errno=<n>". The returned number is the protocol error identity; the
+// line's wording is never used for classification.
+func parseUAPIErrno(line string) (int, bool) {
+	key, value, ok := strings.Cut(line, "=")
+	if !ok || key != "errno" {
+		return 0, false
+	}
+
+	errno, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || errno < 0 {
+		return 0, false
+	}
+
+	return errno, true
 }
 
 // writeConfig writes textual configuration to w as specified by cfg.

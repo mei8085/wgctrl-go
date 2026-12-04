@@ -18,6 +18,17 @@ var (
 	cmpErrors = cmp.Comparer(func(x, y error) bool {
 		return x.Error() == y.Error()
 	})
+
+	// notExistIdentity is the terminal device-not-found identity produced by
+	// Client.Device/ConfigureDevice when every backing client reports the
+	// device as absent. It preserves os.ErrNotExist as the cause.
+	notExistIdentity = func(op string) error {
+		return &wgtypes.Error{
+			Kind:  wgtypes.ErrorKindDeviceNotFound,
+			Op:    op,
+			Cause: os.ErrNotExist,
+		}
+	}
 )
 
 func TestClientClose(t *testing.T) {
@@ -104,7 +115,7 @@ func TestClientDevice(t *testing.T) {
 				notExist,
 				notExist,
 			},
-			err: os.ErrNotExist,
+			err: notExistIdentity("get device"),
 		},
 		{
 			name: "first not found",
@@ -187,7 +198,7 @@ func TestClientConfigureDevice(t *testing.T) {
 				notExist,
 				notExist,
 			},
-			err: os.ErrNotExist,
+			err: notExistIdentity("configure device"),
 		},
 		{
 			name: "first not found",

@@ -30,6 +30,16 @@ func New() (*Client, error) {
 	}, nil
 }
 
+// NewClientWithTransports creates a Client with injected device discovery and
+// dial functions. It is a test seam for in-memory UAPI protocol tests;
+// production callers use New.
+func NewClientWithTransports(find func() ([]string, error), dial func(device string) (net.Conn, error)) *Client {
+	return &Client{
+		dial: dial,
+		find: find,
+	}
+}
+
 // Close implements wginternal.Client.
 func (c *Client) Close() error { return nil }
 
@@ -83,7 +93,7 @@ func (c *Client) ConfigureDevice(name string, cfg wgtypes.Config) error {
 			continue
 		}
 
-		return c.configureDevice(d, cfg)
+		return c.configureDevice(name, d, cfg)
 	}
 
 	return os.ErrNotExist

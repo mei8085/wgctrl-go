@@ -13,6 +13,7 @@ import (
 	"github.com/mdlayher/netlink"
 	"github.com/mdlayher/netlink/nlenc"
 	"golang.org/x/sys/unix"
+	"golang.zx2c4.com/wireguard/wgctrl/internal/wgerr"
 	"golang.zx2c4.com/wireguard/wgctrl/internal/wginternal"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -69,6 +70,16 @@ func initClient(c *genetlink.Conn) (*Client, bool, error) {
 	}, true, nil
 }
 
+// NewClientFromConn initializes a Client using an existing generic netlink
+// connection and resolves the WireGuard family on it.
+//
+// It is a test seam for in-memory protocol tests that supply a synthetic
+// genetlink.Conn (for example one backed by nltest); production callers use
+// New.
+func NewClientFromConn(c *genetlink.Conn) (*Client, bool, error) {
+	return initClient(c)
+}
+
 // Close implements wginternal.Client.
 func (c *Client) Close() error {
 	return c.c.Close()
@@ -116,7 +127,7 @@ func (c *Client) Device(name string) (*wgtypes.Device, error) {
 		return nil, err
 	}
 
-	msgs, err := c.execute(unix.WG_CMD_GET_DEVICE, netlink.Request|netlink.Dump, b)
+	msgs, err := c.execute(unix.WG_CMD_GET_DEVICE, netlink.Request|netlink.Dump, b, wgerr.OpGetDevice, name)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +147,7 @@ func (c *Client) ConfigureDevice(name string, cfg wgtypes.Config) error {
 		// Request acknowledgement of our request from netlink, even though the
 		// output messages are unused.  The netlink package checks and trims the
 		// status code value.
-		if _, err := c.execute(unix.WG_CMD_SET_DEVICE, netlink.Request|netlink.Acknowledge, attrs); err != nil {
+		if _, err := c.execute(unix.WG_CMD_SET_DEVICE, netlink.Request|netlink.Acknowledge, attrs, wgerr.OpConfigureDevice, name); err != nil {
 			return err
 		}
 	}
@@ -145,8 +156,9 @@ func (c *Client) ConfigureDevice(name string, cfg wgtypes.Config) error {
 }
 
 // execute executes a single WireGuard netlink request with the specified command,
-// header flags, and attribute arguments.
-func (c *Client) execute(command uint8, flags netlink.HeaderFlags, attrb []byte) ([]genetlink.Message, error) {
+// header flags, and attribute arguments. op and device provide the operation
+// context attached to the public error identity.
+func (c *Client) execute(command uint8, flags netlink.HeaderFlags, attrb []byte, op, device string) ([]genetlink.Message, error) {
 	msg := genetlink.Message{
 		Header: genetlink.Header{
 			Command: command,
@@ -160,23 +172,23 @@ func (c *Client) execute(command uint8, flags netlink.HeaderFlags, attrb []byte)
 		return msgs, nil
 	}
 
-	// We don't want to expose netlink errors directly to callers so unpack to
-	// something more generic.
-	oerr, ok := err.(*netlink.OpError)
-	if !ok {
-		// Expect all errors to conform to netlink.OpError.
-		return nil, fmt.Errorf("wglinux: netlink operation returned non-netlink error (please file a bug: https://golang.zx2c4.com/wireguard/wgctrl): %v", err)
+	// Attach the stable public error identity while preserving the complete
+	// protocol error chain (*netlink.OpError -> syscall.Errno). Classification
+	// uses the numeric netlink errno, not error text, so callers can reliably
+	// distinguish insufficient permissions, a missing device, and rejected
+	// parameters.
+	var oerr *netlink.OpError
+	if errors.As(err, &oerr) {
+		return nil, wgerr.Wrap(err, op, device)
 	}
 
-	switch oerr.Err {
-	// Convert "no such device" and "not a wireguard device" to an error
-	// compatible with os.ErrNotExist for easy checking.
-	case unix.ENODEV, unix.ENOTSUP:
-		return nil, os.ErrNotExist
-	default:
-		// Expose the inner error directly (such as EPERM).
-		return nil, oerr.Err
-	}
+	// Expect all errors to conform to netlink.OpError. Wrap the unexpected
+	// error with %w so its cause remains queryable, and classify it as unknown.
+	return nil, wgerr.Wrap(
+		fmt.Errorf("wglinux: netlink operation returned non-netlink error (please file a bug: https://golang.zx2c4.com/wireguard/wgctrl): %w", err),
+		op,
+		device,
+	)
 }
 
 // rtnlInterfaces uses rtnetlink to fetch a list of WireGuard interfaces.

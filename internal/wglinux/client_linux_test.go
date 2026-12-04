@@ -146,9 +146,26 @@ func TestLinuxClientIsPermission(t *testing.T) {
 
 	defer c.Close()
 
-	// Check for permission denied as unprivileged user.
-	if _, err := c.Device("wgnotexist0"); !os.IsPermission(err) {
+	// Check for permission denied as unprivileged user. The error now carries
+	// the stable wgtypes identity in addition to the raw protocol errno, so
+	// assert both the standard-library predicate (wrapper-aware errors.Is) and
+	// the typed identity.
+	_, err = c.Device("wgnotexist0")
+	if !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("expected permission denied, but got: %v", err)
+	}
+
+	var wgErr *wgtypes.Error
+	if !errors.As(err, &wgErr) {
+		t.Fatalf("expected *wgtypes.Error identity, but got %T: %v", err, err)
+	}
+	if wgErr.Kind != wgtypes.ErrorKindPermissionDenied {
+		t.Fatalf("expected permission denied identity kind, but got %v: %v", wgErr.Kind, err)
+	}
+
+	var errno syscall.Errno
+	if !errors.As(err, &errno) || int(errno) != int(unix.EPERM) {
+		t.Fatalf("expected preserved EPERM protocol cause, but got: %v", err)
 	}
 }
 
