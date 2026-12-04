@@ -1,0 +1,18 @@
+=== RUN   TestZZBoundaryEvidenceUserspace
+=== RUN   TestZZBoundaryEvidenceUserspace/counter-2p63
+    zz_boundary_evidence_scratch_test.go:53: parseDevice err = strconv.ParseInt: parsing "9223372036854775808": value out of range
+=== RUN   TestZZBoundaryEvidenceUserspace/counter-maxuint64
+    zz_boundary_evidence_scratch_test.go:53: parseDevice err = strconv.ParseInt: parsing "18446744073709551615": value out of range
+=== RUN   TestZZBoundaryEvidenceUserspace/whole-second-handshake-nsec0
+    zz_boundary_evidence_scratch_test.go:53: parseDevice err = <nil>
+    zz_boundary_evidence_scratch_test.go:56: Peer ReceiveBytes=7 TransmitBytes=42 LastHandshakeTime=0001-01-01T00:00:00Z IsZero=true
+=== RUN   TestZZBoundaryEvidenceUserspace/ordinary-handshake
+    zz_boundary_evidence_scratch_test.go:53: parseDevice err = <nil>
+    zz_boundary_evidence_scratch_test.go:56: Peer ReceiveBytes=7 TransmitBytes=42 LastHandshakeTime=2023-11-14T22:13:20.123456789Z IsZero=false
+--- PASS: TestZZBoundaryEvidenceUserspace (0.00s)
+    --- PASS: TestZZBoundaryEvidenceUserspace/counter-2p63 (0.00s)
+    --- PASS: TestZZBoundaryEvidenceUserspace/counter-maxuint64 (0.00s)
+    --- PASS: TestZZBoundaryEvidenceUserspace/whole-second-handshake-nsec0 (0.00s)
+    --- PASS: TestZZBoundaryEvidenceUserspace/ordinary-handshake (0.00s)
+PASS
+ok  	golang.zx2c4.com/wireguard/wgctrl/internal/wguser	0.007s

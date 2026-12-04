@@ -1,0 +1,77 @@
+== telemetry boundary check ==
+go=go1.24.13 GOOS=linux GOARCH=amd64 ptrSize=64 bits
+
+--- 1. uint64 counter -> wgtypes.Peer.Receive/TransmitBytes (int64) ---
+raw uint64             int64 cast             negative?  note
+0                      0                      false      
+1                      1                      false      
+9223372036854775806    9223372036854775806    false      
+9223372036854775807    9223372036854775807    false      largest representable int64
+9223372036854775808    -9223372036854775808   true       boundary: bit reinterpretation begins
+9223372036854775809    -9223372036854775807   true       
+18446744073709551614   -2                     true       
+18446744073709551615   -1                     true       all-ones -> -1
+protocol counter domain: [0, 18446744073709551615] (2^64-1)
+common int64 domain:      [-9223372036854775808, 9223372036854775807]
+
+--- 2. userspace UAPI text counter parse (wguser.parseInt64) ---
+emit 0                      ParseInt -> 0
+emit 42                     ParseInt -> 42
+emit 9223372036854775807    ParseInt -> 9223372036854775807
+emit 9223372036854775808    ParseInt -> ERROR: strconv.ParseInt: parsing "9223372036854775808": value out of range  (dp.err set; whole parseDevice fails)
+emit 18446744073709551615   ParseInt -> ERROR: strconv.ParseInt: parsing "18446744073709551615": value out of range  (dp.err set; whole parseDevice fails)
+
+--- 3. last-handshake (sec, nsec) decoding predicates ---
+input (sec,nsec) / fact                    | wguser & wgopenbsd: sec>0 && nsec>0 | wglinux & wgfreebsd: sec>0 || nsec>0
+(0,0) backend 'no handshake' encoding      | time.Time{} (zero = 'never') | time.Time{} (zero = 'never')
+(1,2) synthetic fixture (wguser test okGet) | 1970-01-01T00:00:01.000000002Z | 1970-01-01T00:00:01.000000002Z
+(1700000000,0) real handshake exactly on a whole second | time.Time{} (zero = 'never') | 2023-11-14T22:13:20Z        
+(1700000000,123456789) ordinary handshake  | 2023-11-14T22:13:20.123456789Z | 2023-11-14T22:13:20.123456789Z
+(0,1) zero seconds, nonzero nsec (Linux test case) | time.Time{} (zero = 'never') | 1970-01-01T00:00:00.000000001Z
+
+--- 4. zero time.Time presentation (wgtypes contract: zero = no handshake) ---
+time.Time{}.String() = "0001-01-01 00:00:00 +0000 UTC"
+time.Time{}.IsZero() = true
+time.Since(zero)     = 2562047h47m16.854775807s (~292.3 years)
+sample 'now'         = 2026-12-04T17:09:24.06450176Z
+=> a monitor must branch on IsZero(); formatting the zero value
+   as a wall-clock timestamp shows year 1, and time.Since shows
+   a ~millennia-old age rather than 'no handshake'.
+
+--- 5. Windows WireGuardNT FILETIME -> time.Time (exact repo expression) ---
+sample instant 2024-03-15T12:00:00Z
+FILETIME ticks                = 133549776000000000
+repo expression result        = 2024-03-15T12:00:00Z
+round-trip exact              = true (100ns grid)
+
+LastHandshake=0 -> guard skips conversion -> Peer.LastHandshakeTime stays zero: true
+
+int64-ns reinterpret boundary:
+  d(ticks since 1970)         = 92233720368547759
+  true wall date at boundary  = 2262-04-11T23:47:16Z
+  uint64 ns product           = 9223372036854775900
+  int64(product)              = -9223372036854775716
+  repo time.Unix result       = 1677-09-21T00:12:43.145224284Z (distorted: pre-1970)
+FILETIME=MaxUint64:
+  uint64 ns product (wraps)   = 6802270473709551516
+  repo time.Unix result       = 2185-07-21T23:34:33.709551516Z
+  (all real WireGuardNT handshakes today are far below the 2262
+   int64-ns boundary; the defect is a far-future representation
+   limit of the int64-nanosecond common type, not a current bug.)
+
+--- 6. int width in wguser.parseInt / handshake seconds on 32-bit arch ---
+Atoi(2147483647  ) amd64: v=2147483647 err=<nil> | 386: v=2147483647 err=<nil>
+Atoi(2147483648  ) amd64: v=2147483648 err=<nil> | 386: v=2147483647 err=strconv.ParseInt: parsing "2147483648": value out of range
+Atoi(1700000000  ) amd64: v=1700000000 err=<nil> | 386: v=1700000000 err=<nil>
+int32 max seconds = 2147483647 -> 2038-01-19T03:14:07Z (2038 boundary for 32-bit builds)
+
+--- 7. same protocol fact across backends after conversion ---
+fact: counter C and handshake (sec,nsec); common view fields
+protocol fact                      counter in Peer.(Rx|Tx)Bytes handshake in Peer.LastHandshakeTime
+no traffic / no handshake          0                          ZERO (never)              
+ordinary modern telemetry          12345678901                2024-12-08T23:20:00Z      
+whole-second handshake             1000                       ZERO (never)              
+counter at 2^63 boundary           -9223372036854775808       2024-12-08T23:20:00Z       [wguser: ParseInt ERROR -> device dropped]
+counter max uint64                 -1                         2024-12-08T23:20:00Z       [wguser: ParseInt ERROR -> device dropped]
+
+done.

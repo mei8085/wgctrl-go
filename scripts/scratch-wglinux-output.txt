@@ -1,0 +1,9 @@
+=== RUN   TestZZBoundaryEvidenceLinux
+    zz_boundary_evidence_scratch_test.go:48: Linux maxUint64 RX -> ReceiveBytes=-1 (raw uint64=18446744073709551615)
+    zz_boundary_evidence_scratch_test.go:49: Linux 2^63   TX -> TransmitBytes=-9223372036854775808 (raw uint64=9223372036854775808)
+    zz_boundary_evidence_scratch_test.go:50: Linux whole-second hs (1700000000,0) -> 2023-11-14T22:13:20Z IsZero=false
+    zz_boundary_evidence_scratch_test.go:77: Linux omitted handshake attribute -> 0001-01-01T00:00:00Z IsZero=true RX=7
+    zz_boundary_evidence_scratch_test.go:105: Linux zeroed timespec attr -> 0001-01-01T00:00:00Z IsZero=true
+--- PASS: TestZZBoundaryEvidenceLinux (0.00s)
+PASS
+ok  	golang.zx2c4.com/wireguard/wgctrl/internal/wglinux	0.006s

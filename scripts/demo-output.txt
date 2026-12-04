@@ -1,0 +1,51 @@
+===== diagnostic presentation (wgtelemetry) =====
+
+interface: wg-kernel (Linux kernel)
+peer: ERERERERERERERERERERERERERERERERERERERERERE= (Linux kernel)
+  rx: 18446744073709551615 B (uint64 wide; legacy int64=-1 is a bit reinterpretation, not negative traffic)
+  tx: 9223372036854775808 B (uint64 wide; legacy int64=-9223372036854775808 is a bit reinterpretation, not negative traffic)
+  handshake: 2023-11-14 22:13:20.000000000 UTC (age 1115d 18h46m40s)
+  DIAG [interface-limitation] Linux kernel/ERERERERERERERERERERERERERERERERERERERERERE= rx_bytes: backend counter is 18446744073709551615 (>= 2^63); wgtypes.Peer.ReceiveBytes carries the int64 reinterpretation -1. Use Counter.Value / rx_bytes_u64; the legacy field is not a negative byte count.
+  DIAG [interface-limitation] Linux kernel/ERERERERERERERERERERERERERERERERERERERERERE= tx_bytes: backend counter is 9223372036854775808 (>= 2^63); wgtypes.Peer.TransmitBytes carries the int64 reinterpretation -9223372036854775808. Use Counter.Value / tx_bytes_u64; the legacy field is not a negative byte count.
+peer: IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI= (Linux kernel)
+  rx: 1929999999 B
+  tx: 1212111 B
+  handshake: no handshake
+
+interface: wg-userspace (userspace)
+peer: MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM= (userspace)
+  rx: 0 B
+  tx: 0 B
+  handshake: no handshake reported (zero time; this backend parser may also have collapsed a whole-second handshake)
+  DIAG [implementation-defect] userspace/MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM= last_handshake_time: parser requires sec>0 && nsec>0; a handshake at a whole-second boundary (nsec=0) is converted to the zero time.Time and is indistinguishable from 'no handshake' in the common type.
+===== monitoring JSON DTO (first linux wide peer) =====
+{
+  "backend": "Linux kernel",
+  "public_key": "ERERERERERERERERERERERERERERERERERERERERERE=",
+  "rx_bytes_u64": 18446744073709551615,
+  "tx_bytes_u64": 9223372036854775808,
+  "rx_counter_wide_int64": true,
+  "tx_counter_wide_int64": true,
+  "rx_bytes_int64_legacy": -1,
+  "tx_bytes_int64_legacy": -9223372036854775808,
+  "last_handshake_rfc3339": "2023-11-14T22:13:20Z",
+  "handshake_state": "valid",
+  "findings": [
+    {
+      "severity": "interface-limitation",
+      "code": "counter-uint64-beyond-int64-rx",
+      "backend": "Linux kernel",
+      "peer": "ERERERERERERERERERERERERERERERERERERERERERE=",
+      "field": "rx_bytes",
+      "detail": "backend counter is 18446744073709551615 (\u003e= 2^63); wgtypes.Peer.ReceiveBytes carries the int64 reinterpretation -1. Use Counter.Value / rx_bytes_u64; the legacy field is not a negative byte count."
+    },
+    {
+      "severity": "interface-limitation",
+      "code": "counter-uint64-beyond-int64-tx",
+      "backend": "Linux kernel",
+      "peer": "ERERERERERERERERERERERERERERERERERERERERERE=",
+      "field": "tx_bytes",
+      "detail": "backend counter is 9223372036854775808 (\u003e= 2^63); wgtypes.Peer.TransmitBytes carries the int64 reinterpretation -9223372036854775808. Use Counter.Value / tx_bytes_u64; the legacy field is not a negative byte count."
+    }
+  ]
+}
